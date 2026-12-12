@@ -63,6 +63,31 @@ through Paradee's own small G2P model, described in [Phonemes without eSpeak](#p
 previous release with the four English voices, and `Paradee(version="1.1")` and
 `Paradee(version="1.0")` load the earlier ones, which have `af_heart` only.
 
+### Optional smoothing for af_heart
+
+If you hear a metallic pulse as a vowel fades before a pause, try the optional
+filter for the released **1.3 INT8** file with **af_heart** at **speed 1.0**.
+Install it from this checkout with `pip install -e '.[smoothing]'`, then use
+`Paradee(smooth_releases=True)` or add `--smooth-releases` to the CLI.
+The default installation and synthesis path stay unchanged.
+
+The filter uses predicted pitch and level to reduce alternating decoder
+frames near pauses. It also stabilizes the oscillator on steep final pitch
+drops and limits excess harmonic source power throughout the utterance.
+The loader builds the graph once in memory. Each chunk still takes one
+inference pass and retains the full waveform, including the decay.
+
+To build a standalone graph from the released file, run this once with
+a new output path:
+
+```sh
+python -m paradee._smoothing paradee_int8.onnx af_heart_smoothed.onnx
+```
+
+The exported file takes the original inputs. Use voice index 0 and speed 1.0.
+The filter is always active in this file. Loading it directly in ONNX Runtime
+requires no graph editing or Python `onnx` package.
+
 ## What changed in 1.3
 
 The model is the same size and shape as 1.2. The table of voice vectors in each half has eight rows

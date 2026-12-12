@@ -17,6 +17,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+smoothing = ["onnx>=1.17"]
 # eSpeak NG (GPL-3.0), only for Paradee(g2p="espeak"). The default G2P doesn't need it.
 espeak = ["phonemizer-fork", "espeakng-loader"]
 
