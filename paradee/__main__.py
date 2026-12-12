@@ -13,9 +13,14 @@ def main():
     ap.add_argument("--fp32", action="store_true", help="use the fp32 model instead of int8")
     ap.add_argument("--model-version", default="1.3", choices=["1.3", "1.2", "1.1", "1.0"])
     ap.add_argument("--g2p", default="paradee", choices=["paradee", "espeak"], help="phonemes from Paradee's own G2P (default) or from eSpeak NG (needs paradee[espeak])")
+    ap.add_argument("--smooth-releases", action="store_true",
+                    help="smooth vowel releases (1.3 INT8, af_heart, speed 1.0, requires paradee[smoothing])")
     a = ap.parse_args()
+    if a.smooth_releases and (a.model_version != "1.3" or a.fp32 or a.voice != "af_heart" or a.speed != 1):
+        ap.error("--smooth-releases requires Paradee 1.3 INT8, af_heart at speed 1.0")
     text = a.text if a.text is not None else sys.stdin.read()
-    audio = Paradee(version=a.model_version, quantized=not a.fp32, g2p=a.g2p)(text, speed=a.speed, voice=a.voice)
+    tts = Paradee(version=a.model_version, quantized=not a.fp32, g2p=a.g2p, smooth_releases=a.smooth_releases)
+    audio = tts(text, speed=a.speed, voice=a.voice)
     pcm = (np.clip(audio, -1, 1) * 32767).astype("<i2")
     with wave.open(a.out, "wb") as w:
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(SAMPLE_RATE); w.writeframes(pcm.tobytes())

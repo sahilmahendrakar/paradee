@@ -176,6 +176,7 @@ class Paradee:
     version: "1.3" (default, eight voices in English, Hindi, French and Spanish), "1.2" (the four English
     voices), "1.1" or "1.0" (af_heart only; 1.0 has the slower decoder).
     quantized: use the 8.5 MB int8 file (default) instead of the 35 MB fp32 one. They sound the same.
+    smooth_releases: opt in to release smoothing for the original 1.3 INT8 model, af_heart at speed 1.0.
     model_path / config_path: local files instead of downloading from the Hugging Face Hub.
     threads: CPU threads for onnxruntime. One thread already runs about 60x faster than real time.
     g2p: "paradee" (default) turns text into phonemes with Paradee's own small G2P model (paradee/g2p.py), which
@@ -183,7 +184,18 @@ class Paradee:
     needs `pip install paradee[espeak]`.
     """
 
-    def __init__(self, version="1.3", quantized=True, model_path=None, config_path=None, threads=1, g2p="paradee"):
+    def __init__(self, version="1.3", quantized=True, model_path=None, config_path=None, threads=1, g2p="paradee",
+                 smooth_releases=False):
+        self._smooth_releases = smooth_releases
+        if smooth_releases:
+            if version != "1.3" or not quantized:
+                raise ValueError("Release smoothing requires Paradee 1.3 INT8")
+            try:
+                from ._smoothing import smooth_graph
+            except ModuleNotFoundError as e:
+                if e.name != "onnx":
+                    raise
+                raise ImportError("Install paradee[smoothing] to use smooth_releases=True") from e
         if version not in REPOS:
             raise ValueError(f"unknown version {version!r}; choose one of {', '.join(REPOS)}")
         if g2p not in G2PS:
@@ -194,12 +206,16 @@ class Paradee:
         name = "onnx/paradee_int8.onnx" if quantized else "onnx/paradee.onnx"
         model_path = model_path or hf_hub_download(repo, name, revision=revision)
         config_path = config_path or hf_hub_download(repo, "config.json", revision=revision)
-        self.vocab = json.load(open(config_path, encoding="utf-8"))["vocab"]
+        with open(config_path, encoding="utf-8") as f:
+            self.vocab = json.load(f)["vocab"]
         so = ort.SessionOptions()
         so.intra_op_num_threads = threads
         so.inter_op_num_threads = 1
         with open(model_path, "rb") as f:
-            model = _with_output(f.read(), DURATIONS)
+            model = f.read()
+        if smooth_releases:
+            model = smooth_graph(model)
+        model = _with_output(model, DURATIONS)
         self.session = ort.InferenceSession(model, so, providers=["CPUExecutionProvider"])
         self._g2p, self._own = {}, None
 
@@ -253,6 +269,8 @@ class Paradee:
     def _run(self, phonemes, speed, voice):
         """(waveform, frames of every token id), for one run of the model."""
         self.check_voice(voice)
+        if self._smooth_releases and (voice != "af_heart" or speed != 1.0):
+            raise ValueError("Release smoothing requires af_heart at speed 1.0")
         ids = [0] + [self.vocab[c] for c in phonemes if c in self.vocab][:MAX_PHONEMES] + [0]
         feed = {"input_ids": np.array([ids], dtype=np.int64), "speed": np.array([speed], dtype=np.float32)}
         if len(self.voices) > 1:
